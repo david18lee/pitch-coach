@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pitch coach</title>
+<meta name="claude:search" content="A live singing pitch coach. Sing into the microphone, optionally over a backing track, and a scrolling line shows your pitch against the target note or the song's melody from a MIDI file or reference recording, turning green when in tune, warm when sharp and cool when flat. Runs are recorded so you can replay them with the pitch line and track and get a recap of time in tune, sharp or flat tendency, steadiness and range. Like a vocal tuner, karaoke pitch trainer or pitch trainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f8fa,#0e1116);--card:light-dark(#fff,#161a22);--ink:light-dark(#141821,#e8eaf0);--mute:light-dark(#6b7280,#8b93a3);--line:light-dark(#e3e6ec,#252b36);--acc:light-dark(#4338ca,#8b93ff);--ok:#16a34a;--shadow:0 1px 3px light-dark(#0001,#0006)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select,label.btn,input[type=number]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:focus-visible,select:focus-visible,input:focus-visible,label.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+h2{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:15px;font-weight:600;color:var(--acc)}
+svg.i{width:18px;height:18px;flex:none}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-bottom:12px}
+header h1{font-size:22px;margin:0;font-weight:700;display:flex;align-items:center;gap:8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-right:8px;border-right:1px solid var(--line)}
+.grp:last-child{border:0}
+.nm{font-size:13px;color:var(--mute);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+input[type=range]{accent-color:var(--acc)}
+#sync{width:6.5em;cursor:text}
+</style>
+<div class="wrap">
+<header>
+  <h1><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>Pitch coach</h1>
+  <button id="themeBtn" title="Switch between light and dark mode" aria-label="Toggle theme"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+</header>
+<div class="bar">
+  <span class="grp">
+    <select id="mode" title="Target: nearest note like a tuner, one note to hold, or a song's melody">
+      <option value="auto">Nearest note</option>
+      <option value="hold">Hold a note</option>
+      <option value="mel">Follow a melody</option>
+    </select>
+    <select id="holdNote" hidden title="The note to hold"></select>
+    <button id="playBtn" hidden title="Play the target note for 1.5 seconds">Play note</button>
+    <label class="btn" id="melBtn" hidden title="Load the melody: a MIDI file, or a vocal recording to pull the melody from">Load melody<input type="file" id="melFile" accept=".mid,.midi,audio/*" hidden></label>
+    <span class="nm" id="melName" hidden></span>
+    <select id="melTrack" hidden title="Which MIDI track is the vocal melody"></select>
+    <select id="oct" hidden title="Move the melody up or down an octave to fit your voice">
+      <option value="-1">Octave down</option><option value="0" selected>As written</option><option value="1">Octave up</option>
+    </select>
+    <input type="number" id="sync" hidden value="0" step="50" title="Sync, in milliseconds: shift the melody later (+) or earlier (−) to line up with the backing track">
+  </span>
+  <span class="grp">
+    <button id="ytBtn" title="Use a YouTube video as the backing track and learn its melody as the baseline">YouTube</button>
+  </span>
+  <span class="grp">
+    <label class="btn" title="Load a backing track to play in your headphones while you sing">Backing track<input type="file" id="trFile" accept="audio/*" hidden></label>
+    <span class="nm" id="trName">None</span>
+    <button id="trClear" hidden title="Remove the backing track">Remove</button>
+    <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7" title="Backing track volume">
+  </span>
+  <span class="grp">
+    <label class="btn" title="Save each run's audio so you can replay and reanalyze it later"><input type="checkbox" id="rec" checked>Record</label>
+  </span>
+</div>
+<style>
+#ytRow{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:12px}
+#ytBox{width:256px;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;flex:none}
+#ytBox iframe{width:100%;height:100%;border:0}
+.ytc{flex:1 1 260px;display:flex;flex-direction:column;gap:8px}
+.ytc .bar input{flex:1 1 200px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 12px}
+#ytTitle{font-weight:600}#ytStat{font-size:13px;color:var(--mute)}
+</style>
+<div id="ytRow" hidden>
+  <div id="ytBox"><div id="ytPlayer"></div></div>
+  <div class="ytc">
+    <div class="bar"><input id="ytUrl" placeholder="Paste a YouTube link" title="YouTube link or video id"><button id="ytLoad" title="Load this YouTube video">Load</button></div>
+    <div class="bar"><select id="songs" title="Songs whose melody you've already learned"><option value="">Saved songs…</option></select>
+      <label class="btn" title="Import a song melody file exported from another device">Import<input type="file" id="songImp" accept=".json" hidden></label></div>
+    <div id="ytTitle"></div>
+    <div class="bar"><button id="learnBtn" hidden title="Play the video once while the app listens to it and pulls out the vocal melody as your baseline">Learn melody</button>
+      <button id="songExp" hidden title="Download this song's melody to use on another device">Export</button></div>
+    <div id="ytStat"></div>
+  </div>
+</div>
+</div>
+
+<style>
+.stage{background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);overflow:hidden}
+.read{display:flex;align-items:baseline;gap:16px;padding:14px 18px 0;flex-wrap:wrap}
+#note{font-size:52px;font-weight:700;line-height:1.05;min-width:2.2em}
+#cents{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+#status{font-size:17px;color:var(--mute)}
+#badge{margin-left:auto;font-size:13px;color:var(--acc);font-weight:600}
+canvas{display:block;width:100%;height:min(52vh,460px)}
+#seekRow{display:flex;gap:10px;align-items:center;padding:0 18px 12px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+#seek{flex:1;height:28px}
+.go{display:flex;justify-content:center;gap:10px;padding:16px 0 4px;flex-wrap:wrap}
+#startBtn{min-width:180px;justify-content:center;font-weight:600;background:var(--acc);color:#fff;border-color:transparent;min-height:52px;font-size:17px}
+#startBtn.on{background:#dc2626}
+#msg{text-align:center;color:var(--mute);font-size:14px;min-height:1.5em}
+</style>
+<div class="wrap">
+  <div class="stage">
+    <div class="read"><div id="note">–</div><div id="cents"></div><div id="status">Press Start and sing</div><div id="badge"></div></div>
+    <canvas id="cv"></canvas>
+    <div id="seekRow" hidden><button id="pauseBtn" title="Pause or resume the replay">Pause</button><input type="range" id="seek" min="0" max="1000" value="0" title="Jump to a point in the replay"><span id="time">0:00</span></div>
+  </div>
+  <div class="go"><button id="startBtn" title="Start or stop singing: listens to the mic and plays the backing track">Start</button></div>
+  <div id="msg">Use headphones for the backing track so the mic hears only you.</div>
+</div>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:16px 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.tile b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile span{font-size:13px;color:var(--mute)}
+#tip{font-size:16px;margin:4px 0 14px}
+.row{display:grid;grid-template-columns:3em minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.bar2{height:10px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar2 i{display:block;height:100%;background:var(--ok)}
+.row em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+</style>
+<div class="wrap" id="recap" hidden>
+  <div class="card">
+    <h2><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span id="recapTitle">Last run</span></h2>
+    <div class="tiles" id="tiles"></div>
+    <p id="tip"></p>
+    <h2><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Time in tune by note</h2>
+    <div id="notes"></div>
+  </div>
+</div>
+
+<style>
+.runs-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.runs-head h2{margin:0}
+.run{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.run .w{flex:1 1 180px;font-size:14px}.run .w small{display:block;color:var(--mute);font-size:13px}
+.run button{min-height:40px;font-size:14px}
+#none{color:var(--mute);font-size:14px;margin:6px 0 0}
+</style>
+<div class="wrap">
+  <div class="card">
+    <div class="runs-head">
+      <h2><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg>Saved runs</h2>
+      <label class="btn" title="Open an audio recording from this device and analyze it">Open recording<input type="file" id="file" accept="audio/*" hidden></label>
+    </div>
+    <div id="runs"></div>
+    <p id="none">No saved runs yet. Runs are saved in this browser when Record is on.</p>
+  </div>
+</div>
+
+<script>
+{
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const nm=m=>NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const cv=$('cv'),ctx=cv.getContext('2d');
+const TOL=15,WIN=6000,GATE=0.012,LEAD=2000;
+let ac,an,mic,stream,buf,raf,wake=null,mr=null,chunks=[],base=0,trSrc=null,trGain=null;
+let live=false,rp=null,st=null,view=60,hist=[],log=[];
+let track=null;   // {blob,buf,name}
+let mel=null;     // {name,tracks:[{name,notes}],pick}
+const actx=()=>ac||(ac=new AudioContext());
+
+// ---------- controls
+$('holdNote').innerHTML=Array.from({length:37},(_,i)=>48+i).map(m=>`<option value="${m}"${m===57?' selected':''}>${nm(m)}</option>`).join('');
+const mode=()=>$('mode').value;
+function showCtl(){
+  const h=mode()==='hold',m=mode()==='mel';
+  $('holdNote').hidden=$('playBtn').hidden=!h;
+  $('melBtn').hidden=!m;['melName','oct','sync'].forEach(i=>$(i).hidden=!m||!mel);
+  $('melTrack').hidden=!m||!mel||mel.tracks.length<2;
+  idle();
+}
+$('mode').onchange=showCtl;['oct','sync','melTrack'].forEach(i=>$(i).onchange=()=>{if(mel)mel.pick=+$('melTrack').value;idle()});
+try{const t=localStorage.getItem('pc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}
+$('themeBtn').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('pc-theme',r.dataset.theme)}catch(e){};if(!live&&!rp)idle()};
+$('playBtn').onclick=()=>{try{const a=actx(),o=a.createOscillator(),g=a.createGain();o.type='triangle';o.frequency.value=440*2**((+$('holdNote').value-69)/12);g.gain.setValueAtTime(0,a.currentTime);g.gain.linearRampToValueAtTime(.25,a.currentTime+.05);g.gain.linearRampToValueAtTime(0,a.currentTime+1.5);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+1.6)}catch(e){}};
+
+// backing track
+$('trFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  $('msg').textContent='Loading track…';
+  try{track={blob:f,name:f.name,buf:await actx().decodeAudioData(await f.arrayBuffer())};$('trName').textContent=f.name;$('trClear').hidden=false;$('msg').textContent='Track ready. Press Start: it plays after a 2-second lead-in.'}
+  catch(err){$('msg').textContent='Could not read that audio file.'}};
+$('trFile').addEventListener('change',()=>{if(yt.id){yt.id=null;try{yt.p?.stopVideo()}catch(e){};$('ytTitle').textContent='';$('ytStat').textContent='Using the file backing track instead.'}});
+$('trClear').onclick=()=>{track=null;$('trName').textContent='None';$('trClear').hidden=true};
+$('vol').oninput=()=>{if(trGain)trGain.gain.value=+$('vol').value;if(rp?.tr)rp.tr.volume=+$('vol').value;try{yt.p?.setVolume(+$('vol').value*100)}catch(e){}};
+
+// melody
+$('melFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  $('msg').textContent='Reading melody…';
+  try{
+    let tracks;
+    if(/\.midi?$/i.test(f.name))tracks=parseMidi(await f.arrayBuffer());
+    else tracks=[{name:'Vocal line',notes:await melodyFromAudio(f)}];
+    tracks=tracks.filter(t=>t.notes.length);if(!tracks.length)throw 0;
+    const med=t=>{const a=t.notes.map(n=>n.m).sort((x,y)=>x-y);return a[a.length>>1]};
+    const good=tracks.map((t,i)=>[i,t.notes.length*(med(t)>=52&&med(t)<=84?1:0.2)]).sort((a,b)=>b[1]-a[1]);
+    setMel(f.name,tracks,false,good[0][0]);$('msg').textContent=/\.midi?$/i.test(f.name)?'Melody loaded. Use Sync if it doesn\'t line up with the track.':'Melody pulled from the recording. It\'s rougher than a MIDI file.';
+  }catch(err){mel=null;$('msg').textContent='Could not find a melody in that file.'}
+};
+function setMel(name,tracks,isYt,pick=0){
+  mel={name,tracks,pick,yt:isYt};$('mode').value='mel';
+  $('melTrack').innerHTML=tracks.map((t,i)=>`<option value="${i}"${i===pick?' selected':''}>${esc(t.name)} (${t.notes.length} notes)</option>`).join('');
+  $('melName').textContent=name;showCtl();
+}
+function parseMidi(ab){
+  const d=new DataView(ab);let p=0;
+  const u32=()=>{const v=d.getUint32(p);p+=4;return v},u16=()=>{const v=d.getUint16(p);p+=2;return v},u8=()=>d.getUint8(p++);
+  const vl=()=>{let v=0,b;do{b=u8();v=(v<<7)|(b&127)}while(b&128);return v};
+  if(u32()!==0x4d546864)throw 0;const hl=u32();u16();const nt=u16(),div=u16();p=8+hl;
+  if(div&0x8000)throw 0;
+  const tempos=[],tracks=[];
+  for(let k=0;k<nt&&p+8<=d.byteLength;k++){
+    const id=u32(),len=u32(),end=Math.min(p+len,d.byteLength);if(id!==0x4d54726b){p=end;continue}
+    let tick=0,rs=0,name='Track '+(k+1);const on={},notes=[];
+    while(p<end){
+      tick+=vl();let s=u8();if(s<0x80){p--;s=rs}else if(s<0xf0)rs=s;
+      if(s===0xff){const ty=u8(),l=vl();if(ty===0x51)tempos.push([tick,(d.getUint8(p)<<16)|(d.getUint8(p+1)<<8)|d.getUint8(p+2)]);if(ty===3&&l)name=new TextDecoder().decode(new Uint8Array(ab,p,l)).trim()||name;p+=l}
+      else if(s===0xf0||s===0xf7)p+=vl();
+      else{const ty=s&0xf0,ch=s&15,a=u8(),b=(ty===0xc0||ty===0xd0)?0:u8();
+        if(ch===9)continue;
+        if(ty===0x90&&b>0)on[a]=tick;
+        else if((ty===0x80||ty===0x90)&&on[a]!=null){notes.push({s:on[a],e:tick,m:a});delete on[a]}}
+    }
+    p=end;if(notes.length)tracks.push({name,notes});
+  }
+  tempos.sort((a,b)=>a[0]-b[0]);const map=[[0,0,500000]];
+  for(const[t,v]of tempos){const L=map[map.length-1];if(t===L[0])L[2]=v;else map.push([t,L[1]+(t-L[0])*L[2]/1e6/div,v])}
+  const ms=t=>{let L=map[0];for(const x of map){if(x[0]<=t)L=x;else break}return(L[1]+(t-L[0])*L[2]/1e6/div)*1000};
+  return tracks.map(t=>({name:t.name,notes:mono(t.notes.map(n=>({s:ms(n.s),e:ms(n.e),m:n.m})))}));
+}
+function mono(ns){ // keep the top line where notes overlap
+  ns.sort((a,b)=>a.s-b.s);const out=[];
+  for(const n of ns){const p=out[out.length-1];
+    if(p&&n.s<p.e){if(n.m>=p.m){p.e=n.s;if(p.e-p.s<30)out.pop();out.push({...n})}else if(n.e>p.e){const c={...n,s:p.e};if(c.e-c.s>=30)out.push(c)}}
+    else out.push({...n})}
+  return out;
+}
+async function melodyFromAudio(blob){return toNotes(await analyze(blob,{}))}
+function toNotes(pts){
+  const out=[];let cur=null;
+  for(const p of pts){
+    if(p.m!=null&&cur&&p.tg===cur.m&&p.t-cur.e<80)cur.e=p.t;
+    else if(p.m!=null){if(cur&&cur.e-cur.s>=120)out.push(cur);cur={s:p.t,e:p.t,m:p.tg}}
+  }
+  if(cur&&cur.e-cur.s>=120)out.push(cur);return out;
+}
+
+// ---------- YouTube: backing video + melody learned from its audio
+const yt={p:null,id:null,title:''};
+let learning=false,ls=null,lpts=[],lstream=null,lan=null,lbuf=null;
+const ytApi=()=>window.YT?.Player?Promise.resolve():new Promise((res,rej)=>{window.onYouTubeIframeAPIReady=res;const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=rej;document.head.appendChild(sc);setTimeout(()=>rej('timeout'),15000)});
+const vid=u=>{u=u.trim();const m=u.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);return m?m[1]:/^[\w-]{11}$/.test(u)?u:null};
+$('ytBtn').onclick=()=>{$('ytRow').hidden=!$('ytRow').hidden};
+$('ytLoad').onclick=()=>{const id=vid($('ytUrl').value);if(!id){$('ytStat').textContent='That doesn\'t look like a YouTube link.';return}loadYt(id)};
+$('ytUrl').onkeydown=e=>{if(e.key==='Enter')$('ytLoad').click()};
+async function loadYt(id){
+  $('ytRow').hidden=false;
+  try{await ytApi()}catch(e){$('ytStat').textContent='Could not load the YouTube player. Open the app from its web address, not as a file.';return}
+  if(yt.id!==id||!yt.p){
+    yt.id=id;yt.title='';$('ytTitle').textContent='';
+    if(yt.p)yt.p.cueVideoById(id);
+    else yt.p=new YT.Player('ytPlayer',{videoId:id,playerVars:{playsinline:1,rel:0},events:{onReady:()=>{yt.p.setVolume(+$('vol').value*100);ytTitle()},onStateChange:ytState,onError:()=>{$('ytStat').textContent='YouTube won\'t play this video inside other sites. Try another upload of the song.'}}});
+    track=null;$('trName').textContent='None';$('trClear').hidden=true;
+    setTimeout(ytTitle,1500);
+  }
+  await songFor(id);
+}
+function ytTitle(){try{const t=yt.p.getVideoData?.().title;if(t){yt.title=t;$('ytTitle').textContent=t}}catch(e){}}
+async function songFor(id){
+  const sg=await dbDo('readonly',s=>s.get(id),'songs').catch(()=>null);
+  $('learnBtn').hidden=!navigator.mediaDevices?.getDisplayMedia;$('songExp').hidden=!sg;
+  if(sg){setMel(sg.title||'YouTube song',[{name:'From video',notes:sg.notes}],true);$('ytStat').textContent=`Melody ready (${sg.notes.length} notes). Press Start to sing along.`}
+  else{if(mel?.yt){mel=null;showCtl()}
+    $('ytStat').textContent=$('learnBtn').hidden?'No melody yet. Learn it in Chrome on a computer, then Export it and Import it here.':'No melody yet. Press Learn melody: the song plays once while the app pulls out the vocal line.'}
+}
+function ytState(e){
+  const S=learning?ls:live?st:null;if(!S?.anchors)return;
+  const t=(ac.currentTime-base)*1000;
+  if(e.data===1)S.anchors.push({t,lead:t-yt.p.getCurrentTime()*1000});
+  else if(e.data===2||e.data===3)S.anchors.push({t,lead:null});
+  else if(e.data===0){if(learning)endLearn();else if(live)stop()}
+}
+function ytCheck(S,t){ // fix drift between the clock and the video every 2 s
+  if(!S?.anchors||!yt.p||t-(S.chk||0)<2000)return;S.chk=t;
+  try{if(yt.p.getPlayerState()!==1)return;const L=leadOf(S,t),v=yt.p.getCurrentTime()*1000;if(L==null||Math.abs(t-L-v)>250)S.anchors.push({t,lead:t-v})}catch(e){}
+}
+$('learnBtn').onclick=()=>learning?endLearn():learn();
+async function learn(){
+  if(!yt.p)return;if(live)await stop();stopReplay();
+  let s;
+  try{s=await navigator.mediaDevices.getDisplayMedia({video:true,audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,suppressLocalAudioPlayback:false},preferCurrentTab:true,selfBrowserSurface:'include',systemAudio:'include'})}
+  catch(e){$('ytStat').textContent='Sharing was cancelled. Choose this tab and turn on "Share tab audio".';return}
+  if(!s.getAudioTracks().length){s.getTracks().forEach(t=>t.stop());$('ytStat').textContent='No sound came through. Choose this tab and turn on "Share tab audio".';return}
+  const a=actx();await a.resume();lstream=s;
+  const src=a.createMediaStreamSource(s),hp=a.createBiquadFilter(),lp=a.createBiquadFilter();
+  hp.type='highpass';hp.frequency.value=150;lp.type='lowpass';lp.frequency.value=1500; // cut bass and cymbals so the voice stands out
+  lan=a.createAnalyser();lan.fftSize=2048;src.connect(hp).connect(lp).connect(lan);lbuf=new Float32Array(2048);
+  base=a.currentTime;ls=newState({anchors:[]});lpts=[];hist=[];learning=true;
+  $('learnBtn').textContent='Stop learning';$('badge').textContent='Learning melody';$('ytStat').textContent='Listening to the song… let it play to the end.';
+  yt.p.seekTo(0,true);yt.p.playVideo();learnLoop();
+}
+function learnLoop(){
+  if(!learning)return;raf=requestAnimationFrame(learnLoop);
+  const t=(ac.currentTime-base)*1000;ytCheck(ls,t);const L=leadOf(ls,t);if(L==null)return;
+  lan.getFloatTimeDomainData(lbuf);
+  const p=follow(detect(lbuf,ac.sampleRate),t-L,ls);lpts.push(p);hist.push(p);while(hist.length&&p.t-hist[0].t>WIN)hist.shift();
+  readout(p,null);draw(p.t,null);
+  try{$('ytStat').textContent=`Listening to the song… ${fmt(p.t/1000)} / ${fmt(yt.p.getDuration())}`}catch(e){}
+}
+function endLearn(){
+  if(!learning)return;learning=false;cancelAnimationFrame(raf);lstream?.getTracks().forEach(t=>t.stop());try{yt.p.pauseVideo()}catch(e){}
+  $('learnBtn').textContent='Learn melody';$('badge').textContent='';
+  const notes=toNotes(lpts);
+  if(notes.length<5){$('ytStat').textContent='Couldn\'t hear a clear melody. Make sure "Share tab audio" was on.';return}
+  dbDo('readwrite',s=>s.put({id:yt.id,title:yt.title,notes}),'songs').then(()=>{listSongs();songFor(yt.id)}).catch(()=>$('ytStat').textContent='Could not save the melody in this browser.');
+}
+async function listSongs(){
+  let all=[];try{all=await dbDo('readonly',s=>s.getAll(),'songs')}catch(e){}
+  $('songs').innerHTML='<option value="">Saved songs…</option>'+all.map(g=>`<option value="${esc(g.id)}">${esc(g.title||g.id)}</option>`).join('');
+}
+$('songs').onchange=()=>{const id=$('songs').value;if(id)loadYt(id);$('songs').value=''};
+$('songExp').onclick=async()=>{const g=await dbDo('readonly',s=>s.get(yt.id),'songs');if(!g)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({pitchCoachSong:1,...g})],{type:'application/json'}));a.download=(g.title||g.id).replace(/[^\w -]+/g,'').trim().slice(0,60)+' melody.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('songImp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const g=JSON.parse(await f.text());if(!g.pitchCoachSong||!/^[\w-]{11}$/.test(g.id)||!Array.isArray(g.notes))throw 0;
+    const notes=g.notes.filter(n=>isFinite(n.s)&&isFinite(n.e)&&isFinite(n.m)).map(n=>({s:+n.s,e:+n.e,m:+n.m}));
+    await dbDo('readwrite',s=>s.put({id:g.id,title:String(g.title||''),notes}),'songs');listSongs();loadYt(g.id)}
+  catch(err){$('ytStat').textContent='That isn\'t a song melody file from this app.'}};
+
+// ---------- pitch
+function detect(b,sr){
+  let r=0;for(let i=0;i<b.length;i++)r+=b[i]*b[i];r=Math.sqrt(r/b.length);if(r<GATE)return null;
+  const minT=Math.floor(sr/1100),maxT=Math.floor(sr/70),W=b.length-maxT,c=new Float32Array(maxT+1);
+  let run=0;c[0]=1;
+  for(let t=1;t<=maxT;t++){let s=0;for(let i=0;i<W;i++){const x=b[i]-b[i+t];s+=x*x}run+=s;c[t]=s*t/(run||1)}
+  let T=-1;for(let t=minT;t<maxT;t++){if(c[t]<0.15){while(t+1<maxT&&c[t+1]<c[t])t++;T=t;break}}
+  if(T<1)return null;
+  const a=c[T-1],m=c[T],z=c[T+1],d=a-2*m+z,sh=d?(a-z)/(2*d):0;
+  return sr/(T+sh);
+}
+// target settings from the controls
+function cfg(){
+  const c={lead:track?LEAD:0};
+  if(yt.id&&yt.p){c.anchors=[];c.yt=yt.id}
+  if(mode()==='hold')c.hold=+$('holdNote').value;
+  if(mode()==='mel'&&mel){c.mel=mel.tracks[mel.pick].notes;c.melName=mel.name;c.lead=LEAD;c.off=+$('sync').value||0;c.shift=12*+$('oct').value}
+  return c;
+}
+const newState=c=>({...c,lead:c.lead||0,off:c.off||0,shift:c.shift||0,anchors:c.anchors?[...c.anchors]:null,target:null,med:[]});
+// with YouTube, song time = session time − lead, re-anchored each time the video starts playing
+function leadOf(s,t){if(!s.anchors)return s.lead;let L=null;for(const a of s.anchors){if(a.t<=t)L=a.lead;else break}return L}
+function noteAt(ns,t){let lo=0,hi=ns.length-1,k=-1;while(lo<=hi){const md=(lo+hi)>>1;if(ns[md].s<=t){k=md;lo=md+1}else hi=md-1}return k>=0&&ns[k].e>t?ns[k].m:null}
+function follow(f,t,s){
+  let m=null;
+  if(f){s.med.push(69+12*Math.log2(f/440));if(s.med.length>5)s.med.shift();m=[...s.med].sort((a,b)=>a-b)[s.med.length>>1]}else s.med=[];
+  let tg;
+  if(s.mel){const L=leadOf(s,t),n=L==null?null:noteAt(s.mel,t-L-s.off);tg=n==null?null:n+s.shift}
+  else if(s.hold!=null)tg=s.hold;
+  else{if(m!=null&&(s.target==null||Math.abs(m-s.target)>0.6))s.target=Math.round(m);tg=s.target}
+  return{t,m,tg,c:m!=null&&tg!=null?(m-tg)*100:null};
+}
+function col(c){if(c==null)return'rgba(127,127,127,.75)';const a=Math.abs(c);if(a<=TOL)return'#16a34a';const k=Math.min((a-TOL)/35,1);
+  const [p,q]=c>0?[[245,158,11],[239,68,68]]:[[56,189,248],[37,99,235]];
+  return`rgb(${p.map((v,i)=>Math.round(v+(q[i]-v)*k)).join()})`}
+
+// ---------- live
+async function start(){
+  stopReplay();
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){$('msg').textContent='Microphone blocked. Open this file in Chrome (not inside the chat) and allow the mic.';return}
+  const a=actx();await a.resume();
+  mic=a.createMediaStreamSource(stream);an=a.createAnalyser();an.fftSize=2048;mic.connect(an);buf=new Float32Array(an.fftSize);
+  const c=cfg();st=newState(c);hist=[];log=[];chunks=[];mr=null;
+  if($('rec').checked&&window.MediaRecorder){try{mr=new MediaRecorder(stream);mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.start(1000)}catch(e){mr=null}}
+  base=a.currentTime;
+  if(c.yt){try{yt.p.seekTo(0,true);yt.p.playVideo()}catch(e){}}
+  else if(track){trGain=a.createGain();trGain.gain.value=+$('vol').value;trSrc=a.createBufferSource();trSrc.buffer=track.buf;trSrc.connect(trGain).connect(a.destination);trSrc.start(base+st.lead/1000);trSrc.onended=()=>{if(live)stop()}}
+  live=true;$('startBtn').textContent='Stop';$('startBtn').classList.add('on');$('recap').hidden=true;$('badge').textContent=mr?'● Recording':'';$('msg').textContent=track||c.yt?'Headphones on.':'';
+  try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
+  liveLoop();
+}
+async function stop(){
+  if(!live)return;live=false;cancelAnimationFrame(raf);
+  try{trSrc?.stop()}catch(e){}trSrc=null;trGain=null;if(st.yt)try{yt.p.pauseVideo()}catch(e){}
+  if(mr&&mr.state!=='inactive')await new Promise(r=>{mr.onstop=r;mr.stop()});
+  stream?.getTracks().forEach(t=>t.stop());mic?.disconnect();try{wake?.release()}catch(e){}
+  $('startBtn').textContent='Start';$('startBtn').classList.remove('on');$('badge').textContent='';$('msg').textContent='';
+  const v=log.filter(p=>p.c!=null);
+  recap(v,'Last run');
+  if(mr&&chunks.length&&v.length>=20){
+    const d=new Date(),run={id:d.getTime(),name:d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),
+      dur:log[log.length-1].t/1000,inTune:Math.round(v.filter(p=>Math.abs(p.c)<=TOL).length/v.length*100),
+      blob:new Blob(chunks,{type:mr.mimeType||'audio/webm'}),track:track?{blob:track.blob,name:track.name}:null,
+      cfg:{lead:st.lead,off:st.off,shift:st.shift,mel:st.mel||null,melName:st.melName||null,anchors:st.anchors,yt:st.yt||null,ytTitle:st.yt?yt.title:null}};
+    try{await dbDo('readwrite',s=>s.put(run));listRuns();$('msg').textContent='Run saved below.'}catch(e){$('msg').textContent='Could not save the recording in this browser.'}
+  }
+}
+$('startBtn').onclick=()=>live?stop():start();
+function liveLoop(){
+  raf=requestAnimationFrame(liveLoop);
+  an.getFloatTimeDomainData(buf);
+  const t=(ac.currentTime-base)*1000;ytCheck(st,t);
+  const p=follow(detect(buf,ac.sampleRate),t,st);
+  log.push(p);hist.push(p);while(hist.length&&p.t-hist[0].t>WIN)hist.shift();
+  readout(p,st);draw(p.t,st);
+}
+
+// ---------- display
+function readout(p,s){
+  const lead=s&&p&&(s.anchors?!s.anchors.length:p.t<s.lead);
+  if(p&&p.tg!=null){$('note').textContent=nm(p.tg)}else $('note').textContent='–';
+  if(!p||p.c==null){$('note').style.color='';$('cents').textContent='';
+    $('status').textContent=lead?(s.anchors?'Starting…':'Starting in '+Math.ceil((s.lead-p.t)/1000)+'…'):p&&s?.mel&&p.tg==null?'Rest':live||rp?'Listening…':'Press Start and sing';return}
+  const k=col(p.c);$('note').style.color=k;$('cents').style.color=k;
+  $('cents').textContent=(p.c>0?'+':'')+Math.round(p.c)+'¢';
+  $('status').textContent=Math.abs(p.c)<=TOL?'On pitch':p.c>0?'Sharp, ease down':'Flat, lift up';
+}
+function draw(now,s){
+  const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1;
+  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  const ink=getComputedStyle(document.body).color,last=hist[hist.length-1],M=s?.mel,nowX=M?W*0.7:W;
+  let tg=last?.tg;
+  const LD=M?(leadOf(s,now)??now):0;
+  if(M&&tg==null){const nx=M.find(n=>n.s+LD+s.off>now);if(nx)tg=nx.m+s.shift}
+  if(tg!=null)view+=(tg-view)*0.12;
+  const ps=H/9,y=m=>H/2-(m-view)*ps,x=t=>nowX+(t-now)/WIN*W;
+  ctx.font='12px Inter,system-ui';ctx.textBaseline='middle';
+  for(let n=Math.floor(view-5);n<=Math.ceil(view+5);n++){
+    const yy=y(n);ctx.globalAlpha=n===tg?0.5:0.12;ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(44,yy);ctx.lineTo(W,yy);ctx.stroke();
+    ctx.globalAlpha=n===tg?0.9:0.45;ctx.fillStyle=ink;ctx.fillText(nm(n),10,yy);
+  }
+  ctx.globalAlpha=1;
+  const inT=last&&last.c!=null&&Math.abs(last.c)<=TOL;
+  if(M){
+    ctx.globalAlpha=.25;ctx.strokeStyle=ink;ctx.beginPath();ctx.moveTo(nowX,0);ctx.lineTo(nowX,H);ctx.stroke();ctx.globalAlpha=1;
+    for(const n of M){const a=n.s+LD+s.off,b=n.e+LD+s.off;if(x(b)<44)continue;if(x(a)>W)break;
+      const on=a<=now&&now<b,x0=Math.max(44,x(a));
+      ctx.fillStyle=on?(inT?'rgba(22,163,74,.4)':'rgba(99,102,241,.45)'):'rgba(99,102,241,.22)';
+      ctx.beginPath();ctx.roundRect(x0,y(n.m+s.shift)-ps*.3,Math.max(2,x(b)-x0),ps*.6,3);ctx.fill()}
+  }else if(tg!=null){ctx.fillStyle=inT?'rgba(22,163,74,.22)':'rgba(127,127,127,.14)';ctx.fillRect(44,y(tg+TOL/100),W-44,ps*TOL/50)}
+  ctx.lineWidth=4;ctx.lineCap='round';
+  for(let i=1;i<hist.length;i++){const a=hist[i-1],b=hist[i];if(a.m==null||b.m==null||Math.abs(a.m-b.m)>0.8)continue; // no lines across note jumps
+    ctx.strokeStyle=col(b.c);ctx.beginPath();ctx.moveTo(x(a.t),y(a.m));ctx.lineTo(x(b.t),y(b.m));ctx.stroke()}
+  if(last&&last.m!=null){ctx.fillStyle=col(last.c);ctx.beginPath();ctx.arc(nowX-6,y(last.m),7,0,7);ctx.fill()}
+}
+function idle(){if(live||rp)return;hist=[];const s=newState(cfg());readout(null,null);draw(0,s)}
+
+// ---------- recap
+function recap(v,title){
+  if(v.length<20){$('msg').textContent='Not enough singing picked up for a recap.';$('recap').hidden=true;return}
+  const n=v.length,dur=n/60,inT=v.filter(p=>Math.abs(p.c)<=TOL).length/n,avg=v.reduce((s,p)=>s+p.c,0)/n;
+  const segs=[];let cur=[v[0]];
+  for(let i=1;i<n;i++){const p=v[i],q=v[i-1];if(p.tg===q.tg&&p.t-q.t<150)cur.push(p);else{segs.push(cur);cur=[p]}}segs.push(cur);
+  const held=segs.filter(s=>s[s.length-1].t-s[0].t>=400);
+  const sd=s=>{const mu=s.reduce((a,p)=>a+p.c,0)/s.length;return Math.sqrt(s.reduce((a,p)=>a+(p.c-mu)**2,0)/s.length)};
+  const wob=held.length?held.reduce((a,s)=>a+sd(s)*s.length,0)/held.reduce((a,s)=>a+s.length,0):null;
+  const by={};v.forEach(p=>{(by[p.tg]=by[p.tg]||{k:0,n:0}).n++;if(Math.abs(p.c)<=TOL)by[p.tg].k++});
+  const rows=Object.entries(by).filter(([,o])=>o.n>=10).sort((a,b)=>a[0]-b[0]);
+  const lo=rows.length?+rows[0][0]:v[0].tg,hi=rows.length?+rows[rows.length-1][0]:v[0].tg; // ignore stray blips
+  const tiles=[[Math.round(inT*100)+'%','time in tune'],[(avg>0?'+':'')+Math.round(avg)+'¢',avg>3?'leaning sharp':avg<-3?'leaning flat':'centered'],[wob==null?'–':'±'+Math.round(wob)+'¢','wobble on held notes'],[lo===hi?nm(lo):nm(lo)+'–'+nm(hi),'range']];
+  $('tiles').innerHTML=tiles.map(([b,s])=>`<div class="tile"><b>${b}</b><span>${s}</span></div>`).join('');
+  const worst=rows.slice().sort((a,b)=>a[1].k/a[1].n-b[1].k/b[1].n)[0];
+  let tip;
+  if(inT>=.8&&(wob??0)<15)tip='Solid run. Try a harder line or a wider range next.';
+  else if(Math.abs(avg)>10)tip=`You drift ${avg>0?'sharp':'flat'} on average. ${avg>0?'Relax and aim a touch lower':'Lift the pitch with more breath support'}.`;
+  else if(wob!=null&&wob>20)tip='Pitch is centered but wobbly on long notes. Hold steadier breath through the note.';
+  else tip=worst?`${nm(+worst[0])} is your weakest note. Try it slowly in Hold a note mode.`:'Keep going.';
+  $('recapTitle').textContent=title;$('tip').textContent=tip;
+  $('notes').innerHTML=rows.map(([m,o])=>{const p=Math.round(o.k/o.n*100);return`<div class="row"><span>${nm(+m)}</span><div class="bar2"><i style="width:${p}%"></i></div><em>${p}%</em></div>`}).join('');
+  $('recap').hidden=false;
+}
+
+// ---------- saved runs (IndexedDB, this browser only)
+let dbp=null,runs=[];
+const db=()=>dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open('pitch-coach',2);r.onupgradeneeded=()=>{for(const n of['runs','songs'])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+async function dbDo(m,fn,store='runs'){const d=await db();return new Promise((res,rej)=>{const t=d.transaction(store,m),r=fn(t.objectStore(store));t.oncomplete=()=>res(r?.result);t.onerror=()=>rej(t.error)})}
+async function listRuns(){
+  try{runs=(await dbDo('readonly',s=>s.getAll())).sort((a,b)=>b.id-a.id)}catch(e){runs=[]}
+  $('none').hidden=runs.length>0;
+  $('runs').innerHTML=runs.map(r=>`<div class="run"><div class="w">${esc(r.name)}<small>${fmt(r.dur)} · ${r.inTune}% in tune${r.cfg?.melName?' · '+esc(r.cfg.melName):r.cfg?.ytTitle?' · '+esc(r.cfg.ytTitle):r.track?' · '+esc(r.track.name):''}</small></div>
+    <button data-a="play" data-id="${r.id}" title="Replay this run with its pitch line, backing track and a fresh recap">Replay</button>
+    <button data-a="dl" data-id="${r.id}" title="Download this run's voice recording">Download</button>
+    <button data-a="del" data-id="${r.id}" title="Delete this run">Delete</button></div>`).join('');
+}
+$('runs').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const r=runs.find(x=>x.id==b.dataset.id);if(!r)return;
+  if(b.dataset.a==='play')replay(r.blob,r.name,r.cfg?.mel?r.cfg:{...cfg(),lead:r.cfg?.lead||0,anchors:r.cfg?.anchors||null,yt:r.cfg?.yt||null},r.track);
+  if(b.dataset.a==='dl'){const a=document.createElement('a');a.href=URL.createObjectURL(r.blob);a.download='pitch-run-'+r.id+(r.blob.type.includes('ogg')?'.ogg':r.blob.type.includes('mp4')?'.m4a':'.webm');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+  if(b.dataset.a==='del'){if(b.dataset.sure){await dbDo('readwrite',s=>s.delete(r.id));listRuns()}else{b.dataset.sure=1;b.textContent='Confirm delete'}}
+};
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)replay(f,f.name,{...cfg(),lead:0},null)};
+
+// ---------- replay + reanalysis
+async function analyze(blob,c){
+  const aud=await actx().decodeAudioData(await blob.arrayBuffer());
+  const ch=aud.getChannelData(0),sr=aud.sampleRate,N=2048,hop=Math.round(sr/60),s=newState(c),out=[];
+  for(let i=0;i+N<=ch.length;i+=hop){
+    out.push(follow(detect(ch.subarray(i,i+N),sr),(i+N/2)/sr*1000,s));
+    if(out.length%150===0){$('msg').textContent=`Analyzing… ${Math.round(i/ch.length*100)}%`;await new Promise(r=>setTimeout(r))}
+  }
+  return out;
+}
+async function replay(blob,name,c,tr){
+  if(live)await stop();stopReplay();
+  $('msg').textContent='Analyzing…';
+  let pts;try{pts=await analyze(blob,c)}catch(e){$('msg').textContent='Could not read that recording.';return}
+  $('msg').textContent='';
+  recap(pts.filter(p=>p.c!=null),'Replay · '+name);
+  if(c.yt)await loadYt(c.yt);
+  const audio=new Audio(URL.createObjectURL(blob)),t=tr?new Audio(URL.createObjectURL(tr.blob)):null;
+  if(t)t.volume=+$('vol').value;
+  rp={audio,tr:t,pts,s:newState(c),yt:!!(c.yt&&yt.p),chk:0};$('seekRow').hidden=false;$('badge').textContent='▶ Replay';$('pauseBtn').textContent='Pause';
+  audio.onended=()=>{$('pauseBtn').textContent='Play';t?.pause()};
+  try{await audio.play()}catch(e){$('pauseBtn').textContent='Play'}
+  window.scrollTo({top:0,behavior:'smooth'});
+  replayLoop();
+}
+function replayLoop(){
+  if(!rp)return;raf=requestAnimationFrame(replayLoop);
+  const A=rp.audio,now=A.currentTime*1000,d=A.duration,T=rp.tr;
+  if(T){const want=A.currentTime-rp.s.lead/1000;
+    if(A.paused||want<0||(isFinite(T.duration)&&want>=T.duration)){if(!T.paused)T.pause()}
+    else{if(Math.abs(T.currentTime-want)>0.15)T.currentTime=want;if(T.paused)T.play().catch(()=>{})}}
+  if(rp.yt&&performance.now()-rp.chk>400){rp.chk=performance.now();try{
+    const L=leadOf(rp.s,now),want=L==null?null:(now-L)/1000,ps=yt.p.getPlayerState();
+    if(A.paused||want==null||want<0){if(ps===1)yt.p.pauseVideo()}
+    else{if(Math.abs(yt.p.getCurrentTime()-want)>0.4)yt.p.seekTo(want,true);if(ps!==1)yt.p.playVideo()}}catch(e){}}
+  hist=rp.pts.filter(p=>p.t<=now&&p.t>now-WIN);
+  readout(hist[hist.length-1],rp.s);draw(now,rp.s);
+  if(isFinite(d)&&d>0)$('seek').value=Math.round(A.currentTime/d*1000);
+  $('time').textContent=fmt(A.currentTime)+(isFinite(d)?' / '+fmt(d):'');
+}
+function stopReplay(){if(!rp)return;cancelAnimationFrame(raf);rp.audio.pause();rp.tr?.pause();if(rp.yt)try{yt.p.pauseVideo()}catch(e){}URL.revokeObjectURL(rp.audio.src);if(rp.tr)URL.revokeObjectURL(rp.tr.src);rp=null;$('seekRow').hidden=true;$('badge').textContent=''}
+$('pauseBtn').onclick=()=>{if(!rp)return;if(rp.audio.paused){rp.audio.play();$('pauseBtn').textContent='Pause'}else{rp.audio.pause();$('pauseBtn').textContent='Play'}};
+$('seek').oninput=()=>{if(rp&&isFinite(rp.audio.duration))rp.audio.currentTime=$('seek').value/1000*rp.audio.duration};
+
+new ResizeObserver(()=>{if(!live&&!rp)idle()}).observe(cv);
+listRuns();listSongs();
+}
+</script>
+</body>
+</html>
